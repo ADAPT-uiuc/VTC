@@ -19,3 +19,4 @@ ninja
 packaging
 optree>=0.13.0
 cmake
+triton==3.2.0  # pinned: this tree's Inductor codegen breaks on Triton 3.6+

@@ -626,6 +626,10 @@ def _compile_fx_inner(
         )
         local = config.fx_graph_cache
         remote = fx_graph_remote_cache
+        if config.enable_vtc:
+            # VTC registers process-local Triton kernels the FX graph cache can't
+            # round-trip across processes, so bypass it whenever VTC is on.
+            use_cache = local = remote = False
         set_feature_use("pytorch/remote_cache:fx_graph_memcache_version", use_cache)
 
         # TODO: This is a hack purely to get some info to extract_tensor_metadata_for_cache_key,
@@ -927,6 +931,24 @@ class _InProcessFxCompile(FxCompile):
                     log_optimus_to_scuba(
                         extra_logging={"pt2_configs": str(get_patched_config_dict())}
                     )
+            
+            if config.enable_vtc:
+                from torch._inductor.vtc.passes.gqa_absorption import (
+                    gqa_expand_absorption,
+                )
+                gqa_expand_absorption(gm)
+                with torch.no_grad():
+                    fake_mode = fake_tensor_prop(gm, example_inputs)
+                from torch._inductor.vtc.analysis.vtog import vtog_analysis
+                vtog_analysis(gm)
+                from torch._inductor.vtc.passes.compute_fx import apply_vtc_rewrites
+                apply_vtc_rewrites(gm)
+                from torch._inductor.vtc.passes.conv_lowering import install_vtc_conv_lowering
+                install_vtc_conv_lowering()
+                from torch._inductor.vtc.passes.compute_lowering import (
+                    install_vtc_compute_lowerings,
+                )
+                install_vtc_compute_lowerings()
 
             with V.set_fake_mode(fake_mode), maybe_disable_comprehensive_padding(
                 example_inputs
